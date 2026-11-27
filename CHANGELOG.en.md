@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (local read-only gate)
+
+- repaired subprocess output only for confined `read-only` executions: the mode is read from the
+  Windows ACL sandbox runner argv (`--workspace` / `--temp` / `--mode read-only` / `--` separator);
+  `workspace-write`, `danger-full-access`, unconfined spawns and custom `runnerCommand`s keep the
+  stock decode.
+- added `test/mode-gate.test.mjs`: read-only repair, other modes untouched, a `--mode` token after
+  the separator, a partial runner shape, and a spec-less spawn.
+
 ## [0.3.0] - 2026-11-11
 
 - Fixed `dispose` restoring `spawn` without clearing the `__utf8OutputBridged` marker: after a plugin hot reload the next `apply()` returned early and output silently fell back to mojibake. `dispose` now clears the marker too, so a reload takes over again while repeated `apply()` stays idempotent.

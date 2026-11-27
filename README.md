@@ -8,6 +8,10 @@
 
 修复 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）在 Windows 上执行命令时的中文乱码。
 
+> **只读门控变体**：本目录是从上游 `main` 复制后修改的本地版本，只接管受限 `read-only` 执行的输出；
+> `workspace-write`、`danger-full-access`、非沙箱子进程与自定义 runner 保持内核原样解码。
+> 改动说明见 [VARIANT.md](VARIANT.md)。
+
 乱码长这样：
 
 ```text
@@ -118,11 +122,18 @@ dsh plugin --profile desktop add .
 
 - 只改子进程输出的**解码**，不动命令、参数、退出码、超时和 `spillPath`；
 - 纯 UTF-8 / ASCII 输出逐字节不变（第 1 步直接返回）；
-- 覆盖所有走 `subprocess` 服务的调用（`ops_bash`、`bash`、`pwsh` 等），
-  包括其他插件早先拿到的服务引用（cordis 对同一实例返回代理，补丁一次全生效）；
+- 只覆盖受限 `read-only` 执行：Windows ACL runner 包装后的 argv 带 `--mode read-only` 时才接管；
+  `workspace-write`、`danger-full-access`、非沙箱子进程以及自定义 `runnerCommand` 的 argv 没有该标记，
+  保持内核的原样解码（包括原有的乱码）；
 - 插件重复加载、重复 `apply()` 都是幂等的；包装器没能装到 `spawn` 上时不会留下“已桥接”标记，下次加载会重试；`dispose` 只在当前 `spawn` 仍是自己装的包装器时才还原并清掉标记，不会覆盖别的实例后来装上的包装器。
 
 ## 已知限制
+
+- **只在只读沙箱下生效**：模式取自沙箱 runner 的 argv（`--mode read-only`）。`workspace-write` /
+  `danger-full-access` 下的 CP936 输出不会被修复，仍是内核的乱码；需要时把 `REPAIRED_SANDBOX_MODES`
+  加上对应模式即可。
+- 判定依赖 Windows ACL runner 的 argv 形状（`--workspace`、`--temp`、`--mode`、`--` 分隔符）；
+  自定义 `runnerCommand`（没有 `--mode`）或将来宿主改变包装形状时，插件会退化为不接管，而不是误改。
 
 - **GBK 恰好是合法 UTF-8** 的字节序列无法区分（会按 UTF-8 解），这类短串概率极低；
 - GBK 窗口首字节被截断、残片又恰好能自成一个合法字符时，错位无法判定：例如 `d0 ce c4 61 62 63`

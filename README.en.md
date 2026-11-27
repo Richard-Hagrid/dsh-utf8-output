@@ -121,16 +121,23 @@ dsh plugin --profile desktop add .
 
 - Only the **decoding** of subprocess output changes; commands, arguments, exit codes, timeouts and
   `spillPath` are untouched;
+- only confined `read-only` executions are repaired: the Windows ACL runner carries
+  `--mode read-only` in the wrapped argv, and `workspace-write`, `danger-full-access`, unconfined
+  spawns and custom `runnerCommand`s keep the stock decode;
 - pure UTF-8 / ASCII output is byte-identical (step 1 returns immediately);
-- every caller that goes through the `subprocess` service is covered (`ops_bash`, `bash`, `pwsh`,
-  …), including service references other plugins already hold (cordis hands out proxies over one
-  instance, so one patch is enough);
 - re-loading the plugin or calling `apply()` twice is idempotent; a wrapper that failed to install
   leaves no "already bridged" marker, so the next load retries, and `dispose` restores `spawn` and
   clears the marker only while its own wrapper is still the current `spawn`, never clobbering a
   wrapper another instance installed later.
 
 ## Known limitations
+
+- **read-only only**: the mode comes from the sandbox runner argv (`--mode read-only`). CP936 output
+  under `workspace-write` / `danger-full-access` is not repaired and stays mojibake; add the mode to
+  `REPAIRED_SANDBOX_MODES` when needed.
+- the gate relies on the Windows ACL runner argv shape (`--workspace`, `--temp`, `--mode`, the `--`
+  separator); a custom `runnerCommand` (no `--mode`) or a future host change degrades to
+  stock decoding rather than guessing.
 
 - byte sequences that are **valid UTF-8 and valid GBK at once** cannot be told apart (UTF-8 wins);
   this is very unlikely for meaningful text;

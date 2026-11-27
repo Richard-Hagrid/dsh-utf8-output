@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased（只读门控副本 / local read-only gate）
+
+- 仅接管受限 `read-only` 执行的子进程输出：从 Windows ACL sandbox runner 的 argv
+  （`--workspace` / `--temp` / `--mode read-only` / `--` 分隔符）判定模式；`workspace-write`、
+  `danger-full-access`、非沙箱 spawn 与自定义 `runnerCommand` 保持内核原样解码。
+- 新增 `test/mode-gate.test.mjs`：覆盖只读修复、其余模式不接管、分隔符后的伪 `--mode`、
+  缺少 `--workspace`/`--temp` 的残缺形状以及无 spec 的 spawn。
+
+- repaired subprocess output only for confined `read-only` executions: the mode is read from the
+  Windows ACL sandbox runner argv (`--workspace` / `--temp` / `--mode read-only` / `--` separator);
+  `workspace-write`, `danger-full-access`, unconfined spawns and custom `runnerCommand`s keep the
+  stock decode.
+- added `test/mode-gate.test.mjs`: read-only repair, other modes untouched, a `--mode` token after
+  the separator, a partial runner shape, and a spec-less spawn.
+
 ## [0.3.0] - 2026-11-11
 
 - 修复 `dispose` 只还原 `spawn`、没有清除 `__utf8OutputBridged` 的问题：插件热重载后第二次 `apply()` 会直接返回，子进程输出静默退回乱码。现在 `dispose` 同时清除桥接标记，重新加载会再次接管；重复 `apply()` 仍保持幂等。
