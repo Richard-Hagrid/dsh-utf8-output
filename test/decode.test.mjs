@@ -70,3 +70,19 @@ test("a very short gbk window never throws", () => {
 	const out = decodeStreamText(GBK_ZHONGWEN.subarray(0, 7), false);
 	assert.ok(out.length > 0);
 });
+
+test("a gbk window cut at the tail keeps every whole character", () => {
+	// Regression: one extra byte after the last character made the window fail
+	// the GB18030 validity check, so the ENTIRE window was re-read as UTF-8 and
+	// "测试中文" became "馐灾形哪". Only the cut character may be lost.
+	const out = decodeStreamText(Buffer.concat([GBK_ZHONGWEN, Buffer.from([0xc4])]), false);
+	assert.equal(out, "测试中文" + REPLACEMENT);
+});
+
+test("every tail truncation keeps the readable prefix", () => {
+	for (let cut = 1; cut <= 3; cut += 1) {
+		const out = decodeStreamText(GBK_ZHONGWEN.subarray(0, GBK_ZHONGWEN.length - cut), false);
+		assert.ok(out.startsWith("测试"), "cut " + cut + " garbled the prefix: " + out);
+		assert.ok(out.split(REPLACEMENT).length - 1 <= 1, "cut " + cut + " lost more than the edge: " + out);
+	}
+});

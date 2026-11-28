@@ -332,3 +332,74 @@ test("dispose keeps the marker when it did not restore the wrapper", () => {
 	assert.equal(service.spawn, foreign, "dispose must not clobber a foreign wrapper");
 	assert.equal(service.__utf8OutputBridged, true, "the marker describes our installed bridge and must survive");
 });
+
+/* ---- incremental reads: a character split across two reads ---- */
+
+/**
+ * A collector whose retained window grows between reads, the way the host's
+ * does chunk by chunk. `advance` moves the window end, so a test can put the
+ * chunk boundary inside a multi-byte character — the shape the streaming
+ * reader hits on long output.
+ */
+function makeGrowingCollector(full) {
+	let total = 0;
+	const retained = () => full.subarray(0, total);
+	return {
+		advance(size) {
+			total = size;
+		},
+		snapshot: () => ({ bytes: retained(), totalBytes: total }),
+		readFrom(fromByte) {
+			const bytes = retained();
+			return { text: bytes.subarray(Math.max(0, fromByte)).toString("utf8"), nextOffset: total, lossy: false };
+		},
+		finalize() {
+			return { text: retained().toString("utf8"), truncated: false };
+		},
+	};
+}
+
+/** Install the bridge over one growing collector and return its stdout reader. */
+function growingReader(full) {
+	const collector = makeGrowingCollector(full);
+	const service = { spawn: (spec = READ_ONLY_SPEC) => ({ collected: { stdout: collector, stderr: null } }) };
+	apply({ get: (name) => (name === "subprocess" ? service : undefined) });
+	return { collector, stdout: service.spawn(READ_ONLY_SPEC).collected.stdout };
+}
+
+test("a gbk character split across two reads is reassembled", () => {
+	// 测试中文 = B2E2 CAD4 D6D0 CEC4; landing after byte 5 splits 中 (D6 D0).
+	const full = Buffer.concat([GBK_ZHONGWEN, Buffer.from("\n")]);
+	const { collector, stdout } = growingReader(full);
+	collector.advance(5);
+	const first = stdout.readFrom(0);
+	collector.advance(full.length);
+	const second = stdout.readFrom(first.nextOffset);
+	assert.equal(first.text + second.text, "测试中文\n");
+});
+
+test("every chunk boundary in a gbk stream decodes back to the same text", () => {
+	// Regression: a boundary inside a character used to make that read's whole
+	// window fall back to a UTF-8 misread, so the stream came out as mojibake
+	// from the boundary onwards.
+	const full = Buffer.concat([GBK_ZHONGWEN, GBK_ZHONGWEN, Buffer.from("\n")]);
+	const expected = "测试中文测试中文\n";
+	for (let split = 1; split < full.length; split += 1) {
+		const { collector, stdout } = growingReader(full);
+		collector.advance(split);
+		const first = stdout.readFrom(0);
+		collector.advance(full.length);
+		const second = stdout.readFrom(first.nextOffset);
+		assert.equal(first.text + second.text, expected, "split at byte " + split);
+	}
+});
+
+test("a from-zero read after a carry does not replay the held bytes", () => {
+	const full = Buffer.concat([GBK_ZHONGWEN, Buffer.from("\n")]);
+	const { collector, stdout } = growingReader(full);
+	collector.advance(5);
+	stdout.readFrom(0); // holds back the lead byte of 中
+	collector.advance(full.length);
+	assert.equal(stdout.readFrom(0).text, "测试中文\n", "a full read must not duplicate the carry");
+	assert.equal(stdout.finalize().text, "测试中文\n", "finalize describes the whole window too");
+});

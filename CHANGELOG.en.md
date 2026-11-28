@@ -8,6 +8,14 @@
   stock decode.
 - added `test/mode-gate.test.mjs`: read-only repair, other modes untouched, a `--mode` token after
   the separator, a partial runner shape, and a spec-less spawn.
+- fixed whole-window mojibake when a chunk boundary cut a multi-byte character in half: a provably cut
+  tail (1-3 bytes) is now held as `carry` and prefixed to the next read, instead of failing the
+  GB18030 validity check and re-reading the ENTIRE window as UTF-8 (`测试中文` became `馐灾形哪`).
+- incremental reads now carry the unfinished character across reads, so a stream split inside a GBK
+  character concatenates to the same text as a single decode (regression test sweeps every split point).
+- head alignment and tail carry now have an explicit precedence driven by whether the window's head was
+  truncated: a head-truncated window still prefers an alignment that consumes the window, while an
+  aligned window never drops its first bytes just to end the window on a character boundary.
 
 ## [0.3.0] - 2026-11-11
 

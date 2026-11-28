@@ -64,13 +64,18 @@ Decoding order:
 | Step | Test | Result |
 | --- | --- | --- |
 | 1 | strict UTF-8 (`fatal: true`) decodes | returned as-is, byte-identical |
-| 2 | only the window edges are cut (≤3 stray bytes), the rest is clean UTF-8 | lenient UTF-8 (one `U+FFFD` at the edge) |
-| 3 | GB18030 decodes strictly (skipping 1–3 misaligned bytes if needed) | decoded as GBK |
+| 2 | only the window edges are cut (≤3 stray bytes), the rest is clean UTF-8 | lenient UTF-8; the **tail bytes are carried** into the next read |
+| 3 | GB18030 decodes (skipping 1–3 misaligned bytes if needed) | decoded as GBK; a **cut tail is carried too**, instead of failing the whole window as "not GBK" |
 | 4 | none of the above | original result, never worse than stock |
 
 Step 2 is the important one: the collector keeps only an in-memory tail window, so window edges
 always cut characters. Treating that edge damage as "not UTF-8" is exactly how naive fixes turn a
 large block of perfectly good Chinese into garbage.
+
+Step 3's tail handling is the local fix: one trailing lead byte used to make the whole window's
+GB18030 decode carry a `U+FFFD`, so the window was declared "not GBK" and re-read as UTF-8
+(`测试中文` → `馐灾形哪`). Those leftover bytes are now carried into the next read, so at worst a
+single character is lost instead of the whole window.
 
 ## Install
 
@@ -149,13 +154,13 @@ dsh plugin --profile desktop add .
 - mixed encodings (part UTF-8, part GBK) are judged as a whole, with no per-segment sniffing;
 - UTF-16 / UTF-32 output is not handled: UTF-16LE text is full of NUL bytes and decodes to
   unreadable characters (never worse than stock);
-- a window that starts mid-character can still show a single `U+FFFD` — same as stock behaviour,
-  never worse;
+- a window that starts mid-character can still show a single `U+FFFD` (nothing can continue a cut
+  head); a cut tail is now carried into the next read instead of becoming a replacement character;
 - only GB18030/GBK/CP936 is implemented; Big5 (950), CP932 and CP949 are out of scope and keep the
   stock output;
-- each read still decodes the whole retained window; the edge check is byte-level, decoders are
-  reused and repeated identical reads hit a one-entry memo, so a 2.8KB window costs ~10µs per read,
-  but a huge stream polled at high frequency remains O(n²);
+- each read still decodes the whole retained window (the cross-read memo is gone; decoders are
+  reused), so a 2.8KB window costs ~10µs per read, but a huge stream polled at high frequency
+  remains O(n²);
 - other platforms do not have this bug: `apply()` returns immediately, installs nothing and leaves the
   original buffers/strings untouched.
 

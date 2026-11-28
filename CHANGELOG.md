@@ -8,12 +8,28 @@
 - 新增 `test/mode-gate.test.mjs`：覆盖只读修复、其余模式不接管、分隔符后的伪 `--mode`、
   缺少 `--workspace`/`--temp` 的残缺形状以及无 spec 的 spawn。
 
+- 修复「窗口尾部被切在多字节字符中间时整段乱码」：判定是否为 GBK 时不再把整窗解码失败直接当作「不是 GBK」，
+  而是把可证明被截断的尾部（1-3 字节）留作 carry，接在下一次读取前面；此前一个多余的首字节会让整个窗口
+  回退成 UTF-8 误解码（`测试中文` → `馐灾形哪`）。
+- 增量读现在跨读保留未完成的字符：流被切成多段、边界落在 GBK 双字节中间时，拼接结果与整段解码一致
+  （新增覆盖全部切点的回归测试）。
+- 头部对齐与尾部 carry 的优先级按「窗口头部是否被截断」决定：头部被截断的窗口仍优先找整段可解的对齐，
+  头部对齐的窗口不再为凑整段而丢弃首字节。
+
 - repaired subprocess output only for confined `read-only` executions: the mode is read from the
   Windows ACL sandbox runner argv (`--workspace` / `--temp` / `--mode read-only` / `--` separator);
   `workspace-write`, `danger-full-access`, unconfined spawns and custom `runnerCommand`s keep the
   stock decode.
 - added `test/mode-gate.test.mjs`: read-only repair, other modes untouched, a `--mode` token after
   the separator, a partial runner shape, and a spec-less spawn.
+- fixed whole-window mojibake when a chunk boundary cut a multi-byte character in half: a provably cut
+  tail (1-3 bytes) is now held as `carry` and prefixed to the next read, instead of failing the
+  GB18030 validity check and re-reading the ENTIRE window as UTF-8 (`测试中文` became `馐灾形哪`).
+- incremental reads now carry the unfinished character across reads, so a stream split inside a GBK
+  character concatenates to the same text as a single decode (regression test sweeps every split point).
+- head alignment and tail carry now have an explicit precedence driven by whether the window's head was
+  truncated: a head-truncated window still prefers an alignment that consumes the window, while an
+  aligned window never drops its first bytes just to end the window on a character boundary.
 
 ## [0.3.0] - 2026-11-11
 
